@@ -45,61 +45,68 @@ func New(st *store.Store, sender *notify.Sender) *Runner {
 	}
 }
 
-// Execute runs the given job command, persists the RunRecord, and sends notifications if configured.
+// Execute runs the given job command (with per-job lock and optional retry),
+// persists the RunRecord, and sends failure or recovery notifications if configured.
 func (r *Runner) Execute(ctx context.Context, job model.Job, opts Options) (model.RunRecord, error) {
 	nowFn := opts.Now
 	if nowFn == nil {
 		nowFn = time.Now
 	}
 
-	startedAt := nowFn()
-	runCtx := ctx
-	var cancel context.CancelFunc
-	if job.TimeoutSec > 0 {
-		runCtx, cancel = context.WithTimeout(ctx, time.Duration(job.TimeoutSec)*time.Second)
-		defer cancel()
-	}
-
-	cmd := exec.CommandContext(runCtx, "/bin/sh", "-c", job.Command)
-	if job.WorkDir != "" {
-		cmd.Dir = job.WorkDir
-	}
-	cmd.Env = buildEnv(job.Env)
-
-	if job.User != "" {
-		if err := applyUserCredential(cmd, job.User); err != nil {
+	if r.Store != nil {
+		unlock, err := r.Store.TryLockJob(job.Name)
+		if err != nil {
 			return model.RunRecord{}, err
+		}
+		defer unlock()
+	}
+
+	wasFailing := false
+	if r.Store != nil {
+		if prev, err := r.Store.ReadHistory(job.Name, 5); err == nil && store.ConsecutiveFailures(prev) > 0 {
+			wasFailing = true
 		}
 	}
 
-	tailBuf := newTailBuffer(MaxOutputTailBytes)
-	var outWriter io.Writer = tailBuf
-	if opts.StreamOutput != nil {
-		outWriter = io.MultiWriter(opts.StreamOutput, tailBuf)
+	maxAttempts := 1
+	if job.Retry > 0 {
+		maxAttempts += job.Retry
 	}
-	cmd.Stdout = outWriter
-	cmd.Stderr = outWriter
+	retryDelay := time.Duration(job.RetryDelaySec) * time.Second
+	if retryDelay <= 0 && job.Retry > 0 {
+		retryDelay = 5 * time.Second
+	}
 
-	err := cmd.Run()
-	finishedAt := nowFn()
+	startedAt := nowFn()
+	var (
+		exitCode int
+		timedOut bool
+		tailOut  string
+		attempts int
+	)
 
-	exitCode := 0
-	timedOut := false
-	if err != nil {
-		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			timedOut = true
-			exitCode = 124
-		} else {
-			var exitErr *exec.ExitError
-			if errors.As(err, &exitErr) {
-				exitCode = exitErr.ExitCode()
-			} else {
-				exitCode = 1
-				_, _ = fmt.Fprintf(tailBuf, "\ncronctl exec error: %v\n", err)
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		attempts = attempt
+		exitCode, timedOut, tailOut = r.runOnce(ctx, job, opts)
+		if !timedOut && exitCode == 0 {
+			break
+		}
+		if attempt < maxAttempts {
+			if opts.StreamOutput != nil {
+				_, _ = fmt.Fprintf(opts.StreamOutput, "\n[cronctl] 第 %d/%d 次执行失败 (exit=%d)，%s 后重试...\n", attempt, maxAttempts, exitCode, retryDelay)
+			}
+			timer := time.NewTimer(retryDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				goto done
+			case <-timer.C:
 			}
 		}
 	}
 
+done:
+	finishedAt := nowFn()
 	rec := model.RunRecord{
 		RunID:      fmt.Sprintf("%s-%d", startedAt.UTC().Format("20060102T150405Z"), startedAt.UnixNano()%100000),
 		JobName:    job.Name,
@@ -107,9 +114,11 @@ func (r *Runner) Execute(ctx context.Context, job model.Job, opts Options) (mode
 		FinishedAt: finishedAt,
 		DurationMs: finishedAt.Sub(startedAt).Milliseconds(),
 		ExitCode:   exitCode,
+		Attempts:   attempts,
 		TimedOut:   timedOut,
 		Manual:     opts.Manual,
-		OutputTail: strings.TrimSpace(tailBuf.String()),
+		Recovered:  wasFailing && !timedOut && exitCode == 0,
+		OutputTail: tailOut,
 	}
 
 	if shouldNotify(job, rec, opts) {
@@ -128,6 +137,54 @@ func (r *Runner) Execute(ctx context.Context, job model.Job, opts Options) (mode
 	return rec, nil
 }
 
+func (r *Runner) runOnce(ctx context.Context, job model.Job, opts Options) (int, bool, string) {
+	runCtx := ctx
+	var cancel context.CancelFunc
+	if job.TimeoutSec > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, time.Duration(job.TimeoutSec)*time.Second)
+		defer cancel()
+	}
+
+	cmd := exec.CommandContext(runCtx, "/bin/sh", "-c", job.Command)
+	if job.WorkDir != "" {
+		cmd.Dir = job.WorkDir
+	}
+	cmd.Env = buildEnv(job.Env)
+
+	if job.User != "" {
+		if err := applyUserCredential(cmd, job.User); err != nil {
+			return 1, false, err.Error()
+		}
+	}
+
+	tailBuf := newTailBuffer(MaxOutputTailBytes)
+	var outWriter io.Writer = tailBuf
+	if opts.StreamOutput != nil {
+		outWriter = io.MultiWriter(opts.StreamOutput, tailBuf)
+	}
+	cmd.Stdout = outWriter
+	cmd.Stderr = outWriter
+
+	err := cmd.Run()
+	exitCode := 0
+	timedOut := false
+	if err != nil {
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			timedOut = true
+			exitCode = 124
+		} else {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) {
+				exitCode = exitErr.ExitCode()
+			} else {
+				exitCode = 1
+				_, _ = fmt.Fprintf(tailBuf, "\ncronctl exec error: %v\n", err)
+			}
+		}
+	}
+	return exitCode, timedOut, strings.TrimSpace(tailBuf.String())
+}
+
 func shouldNotify(job model.Job, rec model.RunRecord, opts Options) bool {
 	if !opts.SendNotify || len(job.Notify) == 0 {
 		return false
@@ -137,8 +194,8 @@ func shouldNotify(job model.Job, rec model.RunRecord, opts Options) bool {
 		return true
 	case model.NotifyOnNever:
 		return false
-	default: // fail
-		return !rec.Success()
+	default: // fail (+ automatic recovery notification)
+		return !rec.Success() || rec.Recovered
 	}
 }
 

@@ -60,7 +60,10 @@ func ValidateURL(raw string) error {
 func BuildEvent(host string, rec model.RunRecord) Event {
 	status := "OK"
 	emoji := "✅"
-	if rec.TimedOut {
+	if rec.Recovered {
+		status = "RECOVERED"
+		emoji = "✅"
+	} else if rec.TimedOut {
 		status = "TIMEOUT"
 		emoji = "⏱️"
 	} else if rec.ExitCode != 0 {
@@ -72,7 +75,14 @@ func BuildEvent(host string, rec model.RunRecord) Event {
 	var b strings.Builder
 	fmt.Fprintf(&b, "任务: %s\n", rec.JobName)
 	fmt.Fprintf(&b, "主机: %s\n", host)
-	fmt.Fprintf(&b, "状态: %s (exit=%d)\n", status, rec.ExitCode)
+	if rec.Recovered {
+		fmt.Fprintf(&b, "状态: 已恢复正常 (exit=0)\n")
+	} else {
+		fmt.Fprintf(&b, "状态: %s (exit=%d)\n", status, rec.ExitCode)
+	}
+	if rec.Attempts > 1 {
+		fmt.Fprintf(&b, "尝试: 共 %d 次\n", rec.Attempts)
+	}
 	fmt.Fprintf(&b, "耗时: %s\n", (time.Duration(rec.DurationMs) * time.Millisecond).Round(time.Millisecond))
 	fmt.Fprintf(&b, "时间: %s", rec.StartedAt.Format("2006-01-02 15:04:05"))
 	if tail := strings.TrimSpace(rec.OutputTail); tail != "" {

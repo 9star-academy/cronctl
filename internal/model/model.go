@@ -54,22 +54,24 @@ func ValidateNotifierType(typ string) error {
 
 // Job defines a managed scheduled task.
 type Job struct {
-	Name        string            `json:"name"`
-	Description string            `json:"description,omitempty"`
-	ScheduleRaw string            `json:"schedule_raw"`
-	OnCalendar  string            `json:"on_calendar"`
-	Command     string            `json:"command"`
-	User        string            `json:"user,omitempty"`
-	WorkDir     string            `json:"work_dir,omitempty"`
-	Env         map[string]string `json:"env,omitempty"`
-	TimeoutSec  int               `json:"timeout_sec"`
-	JitterSec   int               `json:"jitter_sec,omitempty"`
-	Persistent  bool              `json:"persistent"`
-	Notify      []string          `json:"notify,omitempty"`
-	NotifyOn    string            `json:"notify_on"`
-	Paused      bool              `json:"paused"`
-	CreatedAt   time.Time         `json:"created_at"`
-	UpdatedAt   time.Time         `json:"updated_at"`
+	Name          string            `json:"name"`
+	Description   string            `json:"description,omitempty"`
+	ScheduleRaw   string            `json:"schedule_raw"`
+	OnCalendar    string            `json:"on_calendar"`
+	Command       string            `json:"command"`
+	User          string            `json:"user,omitempty"`
+	WorkDir       string            `json:"work_dir,omitempty"`
+	Env           map[string]string `json:"env,omitempty"`
+	TimeoutSec    int               `json:"timeout_sec"`
+	JitterSec     int               `json:"jitter_sec,omitempty"`
+	Retry         int               `json:"retry,omitempty"`
+	RetryDelaySec int               `json:"retry_delay_sec,omitempty"`
+	Persistent    bool              `json:"persistent"`
+	Notify        []string          `json:"notify,omitempty"`
+	NotifyOn      string            `json:"notify_on"`
+	Paused        bool              `json:"paused"`
+	CreatedAt     time.Time         `json:"created_at"`
+	UpdatedAt     time.Time         `json:"updated_at"`
 }
 
 // UnitBase returns the systemd unit prefix for this job.
@@ -96,8 +98,10 @@ type RunRecord struct {
 	FinishedAt   time.Time `json:"finished_at"`
 	DurationMs   int64     `json:"duration_ms"`
 	ExitCode     int       `json:"exit_code"`
+	Attempts     int       `json:"attempts,omitempty"`
 	TimedOut     bool      `json:"timed_out,omitempty"`
 	Manual       bool      `json:"manual,omitempty"`
+	Recovered    bool      `json:"recovered,omitempty"`
 	OutputTail   string    `json:"output_tail,omitempty"`
 	NotifyStatus string    `json:"notify_status,omitempty"`
 	NotifyError  string    `json:"notify_error,omitempty"`

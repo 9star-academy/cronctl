@@ -16,6 +16,7 @@ import (
 	"github.com/9star-academy/cronctl/internal/notify"
 	"github.com/9star-academy/cronctl/internal/runner"
 	"github.com/9star-academy/cronctl/internal/schedule"
+	"github.com/9star-academy/cronctl/internal/selfupdate"
 	"github.com/9star-academy/cronctl/internal/store"
 	"github.com/9star-academy/cronctl/internal/systemd"
 	"github.com/9star-academy/cronctl/internal/ui"
@@ -164,6 +165,14 @@ dispatch:
 		err = a.cmdRemove(ctx, rest)
 	case "notify":
 		err = a.cmdNotify(ctx, rest)
+	case "import-crontab":
+		err = a.cmdImportCrontab(ctx, rest)
+	case "update":
+		err = selfupdate.Run(ctx, selfupdate.Options{
+			CurrentVersion: a.Version,
+			BinaryPath:     a.BinaryPath,
+			Out:            a.Stdout,
+		})
 	default:
 		fmt.Fprintf(a.Stderr, "错误: 未知命令 %q\n运行 `cronctl --help` 查看用法。\n", subcmd)
 		return 2
@@ -194,6 +203,8 @@ func (a *App) printRootHelp() {
   pause <name>     暂停定时触发（停用 systemd timer）
   resume <name>    恢复定时触发（启用 systemd timer）
   rm <name>        删除定时任务及 systemd 单元
+  import-crontab   从现有 crontab 一键预览并迁移任务（支持 --dry-run）
+  update           检查最新正式版并自更新 cronctl
 
 通知管理:
   notify set       配置通知渠道（bark / telegram / feishu / dingtalk / webhook）
@@ -261,6 +272,8 @@ func (a *App) cmdAdd(ctx context.Context, args []string) error {
 		desc         string
 		timeoutDur   time.Duration
 		jitterDur    time.Duration
+		retryCount   int
+		retryDelay   time.Duration
 		notifyOn     string
 		noPersistent bool
 		paused       bool
@@ -276,6 +289,8 @@ func (a *App) cmdAdd(ctx context.Context, args []string) error {
 	fs.StringVar(&desc, "desc", "", "任务备注说明（可选）")
 	fs.DurationVar(&timeoutDur, "timeout", 10*time.Minute, "单次执行超时时间，0 表示不限")
 	fs.DurationVar(&jitterDur, "jitter", 0, "随机抖动延迟 RandomizedDelaySec，如 30s")
+	fs.IntVar(&retryCount, "retry", 0, "失败后额外重试次数（仍失败才推送告警）")
+	fs.DurationVar(&retryDelay, "retry-delay", 5*time.Second, "失败重试等待间隔")
 	fs.Var(&notifyChs, "notify", "通知渠道名称（可重复或逗号分隔）")
 	fs.StringVar(&notifyOn, "notify-on", model.NotifyOnFail, "通知策略: fail | always | never")
 	fs.Var(envs, "env", "注入环境变量 KEY=VALUE（可重复）")
@@ -310,6 +325,12 @@ func (a *App) cmdAdd(ctx context.Context, args []string) error {
 	if jitterDur < 0 {
 		return errors.New("--jitter 不能为负数")
 	}
+	if retryCount < 0 {
+		return errors.New("--retry 不能为负数")
+	}
+	if retryDelay < 0 {
+		return errors.New("--retry-delay 不能为负数")
+	}
 
 	var (
 		onCalendar  string
@@ -343,22 +364,24 @@ func (a *App) cmdAdd(ctx context.Context, args []string) error {
 	}
 
 	job := model.Job{
-		Name:        name,
-		Description: desc,
-		ScheduleRaw: scheduleRaw,
-		OnCalendar:  onCalendar,
-		Command:     cmdStr,
-		User:        userName,
-		WorkDir:     workDir,
-		Env:         map[string]string(envs),
-		TimeoutSec:  int(timeoutDur / time.Second),
-		JitterSec:   int(jitterDur / time.Second),
-		Persistent:  !noPersistent,
-		Notify:      []string(notifyChs),
-		NotifyOn:    notifyOn,
-		Paused:      paused,
-		CreatedAt:   createdAt,
-		UpdatedAt:   now,
+		Name:          name,
+		Description:   desc,
+		ScheduleRaw:   scheduleRaw,
+		OnCalendar:    onCalendar,
+		Command:       cmdStr,
+		User:          userName,
+		WorkDir:       workDir,
+		Env:           map[string]string(envs),
+		TimeoutSec:    int(timeoutDur / time.Second),
+		JitterSec:     int(jitterDur / time.Second),
+		Retry:         retryCount,
+		RetryDelaySec: int(retryDelay / time.Second),
+		Persistent:    !noPersistent,
+		Notify:        []string(notifyChs),
+		NotifyOn:      notifyOn,
+		Paused:        paused,
+		CreatedAt:     createdAt,
+		UpdatedAt:     now,
 	}
 
 	if dryRun {

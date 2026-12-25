@@ -93,4 +93,48 @@ func TestRunnerSuccessFailureTimeoutAndNotify(t *testing.T) {
 	if !rec.TimedOut || rec.ExitCode != 124 || notified.Load() != 2 {
 		t.Fatalf("unexpected timeout record: %+v notified=%d", rec, notified.Load())
 	}
+
+	// 4. Recovery run on previously failing job "boom" -> SHOULD send recovery alert
+	rec, err = r.Execute(context.Background(), model.Job{
+		Name:       "boom",
+		Command:    "echo back-online",
+		TimeoutSec: 10,
+		Notify:     []string{"hook"},
+		NotifyOn:   model.NotifyOnFail,
+	}, Options{SendNotify: true})
+	if err != nil {
+		t.Fatalf("Execute recovery: %v", err)
+	}
+	if !rec.Success() || !rec.Recovered || rec.NotifyStatus != "sent" || notified.Load() != 3 {
+		t.Fatalf("expected recovery notification: %+v notified=%d", rec, notified.Load())
+	}
+
+	// 5. Retry on failure -> Attempts should be 2
+	rec, err = r.Execute(context.Background(), model.Job{
+		Name:          "flaky",
+		Command:       "exit 7",
+		TimeoutSec:    10,
+		Retry:         1,
+		RetryDelaySec: 1,
+	}, Options{})
+	if err != nil {
+		t.Fatalf("Execute retry: %v", err)
+	}
+	if rec.Attempts != 2 || rec.ExitCode != 7 {
+		t.Fatalf("expected 2 attempts with exit 7, got %+v", rec)
+	}
+
+	// 6. Overlapping lock rejection
+	unlock, err := st.TryLockJob("locked-job")
+	if err != nil {
+		t.Fatalf("TryLockJob: %v", err)
+	}
+	defer unlock()
+	if _, err := r.Execute(context.Background(), model.Job{
+		Name:       "locked-job",
+		Command:    "echo should-not-run",
+		TimeoutSec: 5,
+	}, Options{}); err == nil {
+		t.Fatalf("expected concurrent execution to be rejected by lock")
+	}
 }
