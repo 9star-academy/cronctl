@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 390" width="100%" role="img" aria-label="cronctl · 终端实机示例">
+  <rect x="0.5" y="0.5" width="959" height="389" rx="10" fill="#151413" stroke="#2d2925"/>
+  <line x1="1" y1="36" x2="959" y2="36" stroke="#2d2925" stroke-width="1"/>
+  <g font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'PingFang SC', monospace">
+    <text x="24" y="23" font-size="12" fill="#8b949e">cronctl · 终端实机示例</text>
+    <text x="936" y="23" font-size="11.5" fill="#6e7681" text-anchor="end">list · run --notify</text>
+    <text x="28" y="66" font-size="13.5" fill="#888178">$ <tspan fill="#f0eee8">sudo cronctl list</tspan></text>
+    <text x="28" y="96" font-size="12.5" fill="#888178">TASK            STATUS   SCHEDULE           LAST 7          RESULT        NOTIFY   NEXT</text>
+    <line x1="28" y1="106" x2="932" y2="106" stroke="#2d2925" stroke-width="1"/>
+    <text x="28" y="132" font-size="13" fill="#f0eee8">db-backup</text><text x="156" y="132" font-size="13" fill="#6cc293">active</text><text x="228" y="132" font-size="13" fill="#888178">every daily 03:00</text><text x="380" y="132" font-size="13" fill="#6cc293">■ ■ ■ ■ ■ ■ ■</text><text x="508" y="132" font-size="13" fill="#6cc293">OK 1.82s</text><text x="620" y="132" font-size="13" fill="#888178">ops</text><text x="692" y="132" font-size="13" fill="#888178">Sat 03:00</text>
+    <rect x="20" y="140" width="920" height="26" rx="3" fill="#26221e"/>
+    <text x="28" y="158" font-size="13" fill="#ffffff" font-weight="700">health-check</text><text x="156" y="158" font-size="13" fill="#df6c75">alert</text><text x="228" y="158" font-size="13" fill="#f0eee8">cron */5 * * * *</text><text x="380" y="158" font-size="13"><tspan fill="#6cc293">■ ■ ■ ■ ■ </tspan><tspan fill="#df6c75">× ×</tspan></text><text x="508" y="158" font-size="13" fill="#df6c75">FAIL(22)</text><text x="620" y="158" font-size="13" fill="#da7756">ops,tg</text><text x="692" y="158" font-size="13" fill="#da7756">03m 12s</text>
+    <text x="28" y="184" font-size="13" fill="#f0eee8">ssl-renew</text><text x="156" y="184" font-size="13" fill="#6cc293">active</text><text x="228" y="184" font-size="13" fill="#888178">every weekly 04:00</text><text x="380" y="184" font-size="13"><tspan fill="#6cc293">■ ■ ■ ■ </tspan><tspan fill="#dfb062">◔ </tspan><tspan fill="#6cc293">■ ■</tspan></text><text x="508" y="184" font-size="13" fill="#6cc293">OK 4.12s</text><text x="620" y="184" font-size="13" fill="#888178">ops</text><text x="692" y="184" font-size="13" fill="#888178">Mon 04:00</text>
+    <text x="28" y="210" font-size="13" fill="#888178">tmp-cleanup</text><text x="156" y="210" font-size="13" fill="#dfb062">paused</text><text x="228" y="210" font-size="13" fill="#888178">every 6h</text><text x="380" y="210" font-size="13" fill="#888178">· · · · · · ·</text><text x="508" y="210" font-size="13" fill="#888178">-</text><text x="620" y="210" font-size="13" fill="#888178">-</text><text x="692" y="210" font-size="13" fill="#888178">-</text>
+    <line x1="28" y1="232" x2="932" y2="232" stroke="#2d2925" stroke-width="1"/>
+    <text x="28" y="262" font-size="13.5" fill="#888178">$ <tspan fill="#f0eee8">sudo cronctl run health-check --notify</tspan></text>
+    <text x="28" y="286" font-size="12.8" fill="#888178">命令：curl -fsS https://api.example.com/healthz (timeout=30s)</text>
+    <text x="28" y="310" font-size="13" fill="#f0eee8">curl: (22) The requested URL returned error: 502 Bad Gateway</text>
+    <text x="28" y="342" font-size="13" fill="#df6c75">× 失败  <tspan fill="#f0eee8">FAIL(22) 82ms</tspan>  <tspan fill="#888178">|  通知: </tspan><tspan fill="#6cc293">sent (ops, tg)</tspan></text>
+    <text x="28" y="366" font-size="12.5" fill="#888178">图例：■ 成功 · × 失败 · ◔ 超时 · · 未执行   （连续失败恢复后自动推送 RECOVERED）</text>
+  </g>
+</svg>
